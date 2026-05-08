@@ -1,0 +1,12 @@
+{
+  "Version": 1,
+  "Hash": "ayEhpgoyVCVxi11lW5zSDZOY6cc7j0X5gfi4pvN72C0=",
+  "Source": "ProxmoxProvisioner.API",
+  "BasePath": "_content/ProxmoxProvisioner.API",
+  "Mode": "Default",
+  "ManifestType": "Build",
+  "ReferencedProjectsConfiguration": [],
+  "DiscoveryPatterns": [],
+  "Assets": [],
+  "Endpoints": []
+}
