@@ -1,0 +1,151 @@
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    container_name: proxmox-pens-frontend
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    ports:
+      - "8000:8000"
+    environment:
+      VITE_BACKEND_BASE_URL: ${VITE_BACKEND_BASE_URL}
+    depends_on:
+      backend:
+        condition: service_started
+
+  backend:
+    image: ${BACKEND_IMAGE}
+    container_name: proxmox-pens-backend
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    ports:
+      - "5144:5144"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:5144
+      PostgresqlSettings__Host: postgres
+      PostgresqlSettings__Port: ${POSTGRES_PORT}
+      PostgresqlSettings__Database: ${POSTGRES_DB}
+      PostgresqlSettings__Username: ${POSTGRES_USER}
+      PostgresqlSettings__Password: ${POSTGRES_PASSWORD}
+      Jwt__Secret: ${Jwt__Secret}
+      Jwt__Issuer: ${Jwt__Issuer}
+      Jwt__Audience: ${Jwt__Audience}
+      Cors__AllowedOrigins: ${Cors__AllowedOrigins}
+      Storage__Provider: MinIO
+      Storage__MinIO__AccessKey: ${Storage__MinIO__AccessKey}
+      Storage__MinIO__SecretKey: ${Storage__MinIO__SecretKey}
+      Storage__MinIO__BucketName: ${Storage__MinIO__BucketName}
+      Storage__MinIO__EndpointURL: http://minio:9000
+      Storage__MinIO__Region: ${Storage__MinIO__Region}
+      ReverseProxy__Enabled: "true"
+      Proxmox__Host: ${Proxmox__Host}
+      Proxmox__Node: ${Proxmox__Node}
+      Proxmox__TokenId: ${Proxmox__TokenId}
+      Proxmox__TokenSecret: ${Proxmox__TokenSecret}
+      Proxmox__TemplateVmid: ${Proxmox__TemplateVmid}
+      Proxmox__StoragePool: ${Proxmox__StoragePool}
+      Proxmox__NetworkBridge: ${Proxmox__NetworkBridge}
+      Proxmox__NetworkGateway: ${Proxmox__NetworkGateway}
+      Proxmox__NetworkSubnetSuffix: ${Proxmox__NetworkSubnetSuffix}
+      Proxmox__NetworkIpRangeStart: ${Proxmox__NetworkIpRangeStart}
+      Proxmox__NetworkIpRangeEnd: ${Proxmox__NetworkIpRangeEnd}
+      WireGuard__BaseUrl: ${WireGuard__BaseUrl}
+      WireGuard__Username: ${WireGuard__Username}
+      WireGuard__Password: ${WireGuard__Password}
+      PostgresManagement__Host: ${PostgresManagement__Host}
+      PostgresManagement__Port: ${PostgresManagement__Port}
+      PostgresManagement__Username: ${PostgresManagement__Username}
+      PostgresManagement__Password: ${PostgresManagement__Password}
+      PostgresManagement__SslMode: ${PostgresManagement__SslMode}
+      PostgresManagement__BackupDirectory: /var/backups/proxmox-provisioner
+    volumes:
+      - backend_backups:/var/backups/proxmox-provisioner
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: proxmox-pens-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: proxmox-pens-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: proxmox-pens-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        until mc alias set local http://minio:9000 "${MINIO_ROOT_USER}" "${MINIO_ROOT_PASSWORD}"; do
+          sleep 2
+        done
+        mc mb --ignore-existing "local/${MINIO_BUCKET}"
+        mc anonymous set private "local/${MINIO_BUCKET}"
+    restart: "no"
+
+  watchtower:
+    image: containrrr/watchtower:1.7.1
+    container_name: proxmox-pens-watchtower
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_POLL_INTERVAL: ${WATCHTOWER_POLL_INTERVAL}
+      WATCHTOWER_CLEANUP: ${WATCHTOWER_CLEANUP}
+      WATCHTOWER_INCLUDE_RESTARTING: "true"
+      WATCHTOWER_REVIVE_STOPPED: "false"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  minio_data:
+  backend_backups:
